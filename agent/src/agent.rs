@@ -72,11 +72,18 @@ pub async fn agent_loop(
             key,
             api::VersionRequest {
                 store_path: get_active_version()?,
+                accepts_tasks: true,
             },
         )
         .await?;
 
         info!("{action:#?}");
+
+        // tasks run right away, attended or not. there is nothing a user could confirm.
+        // the server only sends one when no update is waiting, so nothing below acts on it
+        if let api::AgentAction::RunTask(assigned) = &action {
+            crate::tasks::run_task(&config.server, key, assigned).await;
+        }
 
         // only update when unattended
         #[expect(clippy::else_if_without_else)]
@@ -104,7 +111,8 @@ pub async fn agent_loop(
 #[tracing::instrument(err, skip(key))]
 async fn agent_action(action: api::AgentAction, url: &Url, key: &SecretKey) -> Result<()> {
     match action {
-        api::AgentAction::Nothing | api::AgentAction::Detach => {}
+        // RunTask is handled by the loop itself
+        api::AgentAction::Nothing | api::AgentAction::Detach | api::AgentAction::RunTask(_) => {}
         api::AgentAction::SwitchTo(remote_store_path) => {
             update(&remote_store_path, url, key).await?;
         }

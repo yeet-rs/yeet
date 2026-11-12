@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT EXISTS (\n            SELECT 1 FROM host_tasks t\n            WHERE t.host_id = $1\n              AND (SELECT h.state FROM host_task_history h\n                   WHERE h.task_id = t.id\n                   ORDER BY h.id DESC\n                   LIMIT 1) = $2\n        ) AS \"pending!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "pending!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "68122c5b4b6a89a64c661f0948a770e0b4424530e7c51ede709bbb50dc523fd4"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO host_task_history (task_id, state, message, update_time)\n        SELECT t.id, $3, $4, $5\n        FROM host_tasks t\n        WHERE t.host_id = $1\n          AND (SELECT h.state FROM host_task_history h\n               WHERE h.task_id = t.id\n               ORDER BY h.id DESC\n               LIMIT 1) = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "454bee46a1e5709925efe81927125ce30ac81641cd7f79827cd3ab7084b98a46"
+}

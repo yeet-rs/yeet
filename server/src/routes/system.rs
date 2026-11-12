@@ -39,10 +39,25 @@ use crate::{
 ///
 /// ====== if `host.provision_state` == `NotSet`
 /// -> Nothing
+///
+/// ====== Tasks
+///
+/// Tasks ride along on this ping, after the update decision from above
+///
+/// # an update always goes first. if a task waits behind it the update must not wait for a user
+/// if `SwitchTo` and the host has a pending task
+///     -> `SwitchTo` with priority `Emergency`
+///
+/// # no update in the way and the caller wants tasks (only the poll loop of the agent does)
+/// if not `SwitchTo` and `accepts_tasks` and the host has a pending task
+///     -> `RunTask`
 pub async fn system_check(
     State(state): State<YeetState>,
     HttpSig(key): HttpSig,
-    VerifiedJson(api::VersionRequest { store_path }): VerifiedJson<api::VersionRequest>,
+    VerifiedJson(api::VersionRequest {
+        store_path,
+        accepts_tasks,
+    }): VerifiedJson<api::VersionRequest>,
 ) -> Result<Json<api::AgentAction>, (StatusCode, String)> {
     let mut conn = state.pool.acquire().await.internal_server()?;
 
@@ -88,6 +103,33 @@ pub async fn system_check(
                 None => api::AgentAction::Nothing,
             }
         }
+    };
+
+    // The agent runs one task at a time and reports before it asks again.
+    // So if it asks again, whatever is still in progress got lost on the way
+    if accepts_tasks {
+        db::task::mark_defective(&mut conn, host)
+            .await
+            .internal_server()?;
+    }
+
+    let action = if let api::AgentAction::SwitchTo(mut update) = action {
+        // the update goes first. with a task waiting behind it, it can't wait for a user
+        if db::task::has_pending_task(&mut conn, host)
+            .await
+            .internal_server()?
+        {
+            update.priority = api::UpdatePriority::Emergency;
+        }
+        api::AgentAction::SwitchTo(update)
+    } else if accepts_tasks
+        && let Some(task) = db::task::next_task(&mut conn, host)
+            .await
+            .internal_server()?
+    {
+        api::AgentAction::RunTask(task)
+    } else {
+        action
     };
 
     Ok(Json(action))
