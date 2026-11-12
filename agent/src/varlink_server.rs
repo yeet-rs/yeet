@@ -54,15 +54,21 @@ where
             api::check_system(
                 &self.config.server,
                 &self.key,
-                api::VersionRequest { store_path },
+                // just asking. tasks are for the agent loop
+                api::VersionRequest {
+                    store_path,
+                    fetch_tasks: false,
+                },
             )
             .await
         };
 
+        // RunTask can't show up in this file, nothing in here sets accepts_tasks
         let up_to_date = match system_check {
             Ok(AgentAction::Nothing) => UpToDate::Yes,
             Ok(AgentAction::Detach) => UpToDate::Detached,
-            Ok(AgentAction::SwitchTo(_)) | Err(_) => UpToDate::No,
+            Ok(AgentAction::SwitchTo(_) | AgentAction::RunTask(_)) | Err(_) => UpToDate::No,
+
         };
 
         let mode = 'b: {
@@ -73,7 +79,9 @@ where
             }
 
             match system_check {
-                Ok(AgentAction::Nothing | AgentAction::SwitchTo(_)) => DaemonMode::Provisioned,
+                Ok(AgentAction::Nothing | AgentAction::SwitchTo(_) | AgentAction::RunTask(_)) => {
+                    DaemonMode::Provisioned
+                }
                 Ok(AgentAction::Detach) => DaemonMode::Detached,
                 Err(_) => DaemonMode::NetworkError,
             }
@@ -152,11 +160,16 @@ where
         let agent_action = api::check_system(
             &self.config.server,
             &self.key,
-            api::VersionRequest { store_path },
+            api::VersionRequest {
+                store_path,
+                fetch_tasks: false,
+            },
         )
         .await?;
         let store_path = match agent_action {
-            AgentAction::Nothing => return Ok(DownloadUpdateResult::UpToDate),
+            AgentAction::Nothing | AgentAction::RunTask(_) => {
+                return Ok(DownloadUpdateResult::UpToDate);
+            }
             AgentAction::Detach => return Ok(DownloadUpdateResult::Detached),
             AgentAction::SwitchTo(remote_store_path) => remote_store_path,
         };
@@ -197,11 +210,16 @@ where
         let agent_action = api::check_system(
             &self.config.server,
             &self.key,
-            api::VersionRequest { store_path },
+            api::VersionRequest {
+                store_path,
+                fetch_tasks: false,
+            },
         )
         .await?;
         let store_path = match agent_action {
-            AgentAction::Nothing => return Ok(ActivateUpdateResult::AlreadySwitched),
+            AgentAction::Nothing | AgentAction::RunTask(_) => {
+                return Ok(ActivateUpdateResult::AlreadySwitched);
+            }
             AgentAction::Detach => return Ok(ActivateUpdateResult::Detached),
             AgentAction::SwitchTo(remote_store_path) => remote_store_path,
         };

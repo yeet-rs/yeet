@@ -9,6 +9,8 @@ use crate::{
 /// This is the "ping" command every client should send in a specific interval.
 /// Based on the provision state and the last known version this function takes different parts
 ///
+/// if there is any task in the queue it will get returned before any update.
+///
 /// `host.latest_store_path()`
 /// `host.provision_state`
 ///
@@ -42,7 +44,10 @@ use crate::{
 pub async fn system_check(
     State(state): State<YeetState>,
     HttpSig(key): HttpSig,
-    VerifiedJson(api::VersionRequest { store_path }): VerifiedJson<api::VersionRequest>,
+    VerifiedJson(api::VersionRequest {
+        store_path,
+        fetch_tasks,
+    }): VerifiedJson<api::VersionRequest>,
 ) -> Result<Json<api::AgentAction>, (StatusCode, String)> {
     let mut conn = state.pool.acquire().await.internal_server()?;
 
@@ -61,6 +66,22 @@ pub async fn system_check(
     let state = db::hosts::fetch_provision_state(&mut conn, host)
         .await
         .internal_server()?;
+
+    if fetch_tasks {
+        // The agent runs one task at a time and reports before it asks again.
+        // So if it asks again, whatever is still in progress got lost on the way.
+        // has to happen before next_task or the new task would be marked too
+        db::task::mark_defective(&mut conn, host)
+            .await
+            .internal_server()?;
+
+        if let Some(task) = db::task::next_task(&mut conn, host)
+            .await
+            .internal_server()?
+        {
+            return Ok(Json(api::AgentAction::RunTask(task)));
+        }
+    }
 
     let action = match state {
         api::ProvisionState::NotSet => api::AgentAction::Nothing,
@@ -89,7 +110,6 @@ pub async fn system_check(
             }
         }
     };
-
     Ok(Json(action))
 }
 

@@ -1,4 +1,4 @@
-h1:oQWMR49gymGqXpQrD9Pg7OHHPf2TKdN6q18niUrvXIw=
+h1:UOzXG4WIMvuPHRvhtacoKBt0XUyRha5UKN6mOevDr2o=
 20260309063529_verification_create.sql h1:rsMDoo/a4quTIziGFIq0nMM7NDE4LaLcR/TJZzRAwUo=
 20260309140305_hosts_create.sql h1:7E8b5eFz9cj3hxAe4m7ymRxkiAUamPlIxqTwGgrLukc=
 20260309160120_secrets.sql h1:OGHxIO/6m0EcrmOJCQ2Np2lNKW3YljTirzbWw2J5WYM=
@@ -18,3 +18,4 @@ h1:oQWMR49gymGqXpQrD9Pg7OHHPf2TKdN6q18niUrvXIw=
 20260428081527_secret_artifacts.sql h1:9tT6vhNlQMH1yPQascm0L2Dq0nwoVB0dc0d0c1ATag4=
 20260519075108_osquery_nodes_ping.sql h1:xoRAuB7G2xR5ZEHPPn56BnlAadMaSVzBirYHbA2JE/k=
 20260902093308_update_priority.sql h1:cqTPmPNggjcRzj5BPNal7JJTlgAi2OiWc6q22Pb0pq4=
+20261222133841_host_tasks.sql h1:9AiZZ+K2hFww9vFhnHSoxuoxgQyQ/yti3LTpwqGLnFI=
