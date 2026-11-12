@@ -52,35 +52,9 @@ impl Secret {
     /// create a secret based on the length and format
     #[must_use]
     pub fn generate(&self) -> Option<Vec<u8>> {
-        let Some(format) = &self.format else {
-            return None;
-        };
-
-        // convert the data to the required format
-        Some(match format {
-            Format::Base64 => {
-                let mut data = vec![0; self.length];
-                rand::rng().fill_bytes(&mut data);
-                BASE64_STANDARD.encode(data).into_bytes()
-            }
-            Format::Hex => {
-                let mut data = vec![0; self.length];
-                rand::rng().fill_bytes(&mut data);
-                data.iter()
-                    .flat_map(|byte| format!("{byte:X}").into_bytes())
-                    .collect::<Vec<_>>()
-            }
-            Format::Wordlist => {
-                let mut wordlist = String::new();
-                for _ in 0..self.length {
-                    let i = rand::rng().random_range(0..EFF_LARGE_WORDLIST.len());
-                    wordlist.push_str(EFF_LARGE_WORDLIST[i]);
-                    wordlist.push(' ');
-                }
-                wordlist.pop(); // remove the last ' '
-                wordlist.into_bytes()
-            }
-        })
+        self.format
+            .as_ref()
+            .map(|format| format.generate(self.length))
     }
 }
 
@@ -91,4 +65,57 @@ pub enum Format {
     Hex,
     /// Uses the EFF large wordlist
     Wordlist,
+}
+
+impl Format {
+    /// create random data in this format.
+    /// `length` is the number of random bytes, or the number of words for a wordlist
+    #[must_use]
+    pub fn generate(&self, length: usize) -> Vec<u8> {
+        match self {
+            Format::Base64 => {
+                let mut data = vec![0; length];
+                rand::rng().fill_bytes(&mut data);
+                BASE64_STANDARD.encode(data).into_bytes()
+            }
+            Format::Hex => {
+                let mut data = vec![0; length];
+                rand::rng().fill_bytes(&mut data);
+                data.iter()
+                    .flat_map(|byte| format!("{byte:X}").into_bytes())
+                    .collect::<Vec<_>>()
+            }
+            Format::Wordlist => {
+                let mut wordlist = String::new();
+                for _ in 0..length {
+                    let i = rand::rng().random_range(0..EFF_LARGE_WORDLIST.len());
+                    wordlist.push_str(EFF_LARGE_WORDLIST[i]);
+                    wordlist.push(' ');
+                }
+                wordlist.pop(); // remove the last ' '
+                wordlist.into_bytes()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wordlist_words() {
+        // enough words to hit every index of the list, including the last one
+        let words = Format::Wordlist.generate(100_000);
+        let words = String::from_utf8(words).unwrap();
+        assert_eq!(words.split(' ').count(), 100_000);
+        assert!(words.split(' ').any(|word| word == "zoom"));
+    }
+
+    #[test]
+    fn nothing_generated() {
+        assert_eq!(Format::Wordlist.generate(0), b"");
+        assert_eq!(Format::Hex.generate(0), b"");
+        assert_eq!(Format::Base64.generate(0), b"");
+    }
 }
