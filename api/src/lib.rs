@@ -18,6 +18,7 @@ mod routes {
     pub mod verify;
 }
 
+pub use eff_large_wordlist::EFF_LARGE_WORDLIST;
 pub use httpsig::*;
 pub use key::*;
 use owo_colors::OwoColorize as _;

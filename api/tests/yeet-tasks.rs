@@ -325,6 +325,52 @@ async fn tasks_e2e(pool: sqlx::SqlitePool) {
     let status = api::task_status(&url, &admin, lost).await.unwrap();
     assert_eq!(status.state, api::TaskState::Defective);
 
+    // === set-password from start to end, with the calls the cli and the agent make
+    let set_password = api::Task::SetPassword {
+        username: "alice".into(),
+    };
+    let id = api::create_task(&url, &admin, host_a_id, &set_password)
+        .await
+        .unwrap();
+    assert_eq!(
+        check(&url, &host_a, "v2", true).await,
+        api::AgentAction::RunTask(api::AssignedTask {
+            id,
+            task: set_password,
+        })
+    );
+
+    // the agent stores the password before it sets it. an older one is still around,
+    // and host-b has an alice too
+    let name = api::password_artifact_name("alice");
+    api::store_artifact(&url, &host_a, &name, b"old-words")
+        .await
+        .unwrap();
+    api::store_artifact(&url, &host_b, &name, b"other-host")
+        .await
+        .unwrap();
+    api::store_artifact(&url, &host_a, &name, b"new-words")
+        .await
+        .unwrap();
+    api::report_task(&url, &host_a, id, api::TaskResult::Success)
+        .await
+        .unwrap();
+    let status = api::task_status(&url, &admin, id).await.unwrap();
+    assert_eq!(status.state, api::TaskState::Success);
+
+    // the admin reads the newest artifact of that name on that host
+    let newest = api::list_artifacts(&url, &admin)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|artifact| artifact.host == host_a_id && artifact.name == name)
+        .max_by_key(|artifact| artifact.id)
+        .unwrap();
+    let password = api::get_artifact_by_id(&url, &admin, newest.id)
+        .await
+        .unwrap();
+    assert_eq!(password, b"new-words");
+
     // === tasks don't care about the provision state
     // host-b never got an update, so it is still NotSet
     let fresh = queue_unknown(&pool, host_b_id).await;

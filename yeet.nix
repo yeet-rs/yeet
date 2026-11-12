@@ -165,6 +165,11 @@ in
       description = "ED25519 key used as the hosts identity";
     };
 
+    passwordChange.enable = lib.mkEnableOption ''
+      remote password changes through yeet host set-password.
+      Runs accounts-daemon
+    '';
+
     package = lib.mkPackageOption pkgs "yeet" { };
   };
 
@@ -201,6 +206,13 @@ in
         ExecStart = lib.getExe cfg.package;
       };
     };
+
+    services.accounts-daemon.enable = lib.mkIf cfg.passwordChange.enable true;
+    security.polkit.enable = lib.mkIf cfg.passwordChange.enable true;
+
+    warnings =
+      lib.optional (cfg.passwordChange.enable && !config.users.mutableUsers)
+        "services.yeet.passwordChange is enabled but users.mutableUsers = false: a remote password change is undone by the next activation";
 
     system.systemBuilderCommands = lib.mkIf (cfg_secret.secrets != { }) ''
       ln -s ${secrets} $out/yeet-secrets.json
