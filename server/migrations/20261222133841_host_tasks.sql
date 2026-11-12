@@ -1,0 +1,4 @@
+-- Create "host_tasks" table
+CREATE TABLE `host_tasks` (`id` integer NOT NULL, `host_id` integer NOT NULL, `created_by` integer NULL, `task` text NOT NULL, `creation_time` text NOT NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON UPDATE NO ACTION ON DELETE SET NULL, CONSTRAINT `1` FOREIGN KEY (`host_id`) REFERENCES `hosts` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+-- Create "host_task_history" table
+CREATE TABLE `host_task_history` (`id` integer NOT NULL, `task_id` integer NOT NULL, `state` text NOT NULL, `message` text NULL, `update_time` text NOT NULL, PRIMARY KEY (`id`), CONSTRAINT `0` FOREIGN KEY (`task_id`) REFERENCES `host_tasks` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (state IN ('Pending', 'InProgress', 'Success', 'Failure', 'Defective')));

@@ -104,6 +104,7 @@ async fn api_e2e_with_credentials(pool: sqlx::SqlitePool) {
         &client_key,
         api::VersionRequest {
             store_path: "myoldversion".into(),
+            fetch_tasks: false,
         },
     )
     .await
@@ -129,6 +130,7 @@ async fn api_e2e_with_credentials(pool: sqlx::SqlitePool) {
         &client_key,
         api::VersionRequest {
             store_path: "mysuperversion".into(),
+            fetch_tasks: false,
         },
     )
     .await
@@ -165,6 +167,7 @@ async fn api_e2e_with_credentials(pool: sqlx::SqlitePool) {
         &client_key,
         api::VersionRequest {
             store_path: "mydetachedversion".into(),
+            fetch_tasks: false,
         },
     )
     .await
@@ -211,6 +214,7 @@ async fn api_e2e_with_credentials(pool: sqlx::SqlitePool) {
         &client_key,
         api::VersionRequest {
             store_path: "mydetachedversion".into(),
+            fetch_tasks: false,
         },
     )
     .await
@@ -231,6 +235,7 @@ async fn api_e2e_with_credentials(pool: sqlx::SqlitePool) {
         &client_key,
         api::VersionRequest {
             store_path: "mynewversion".into(),
+            fetch_tasks: false,
         },
     )
     .await

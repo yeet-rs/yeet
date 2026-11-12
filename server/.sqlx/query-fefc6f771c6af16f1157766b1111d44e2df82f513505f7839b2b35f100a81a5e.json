@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT host_id AS \"host_id: api::HostID\"\n        FROM host_tasks\n        WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "name": "host_id: api::HostID",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "host_tasks",
+            "name": "host_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fefc6f771c6af16f1157766b1111d44e2df82f513505f7839b2b35f100a81a5e"
+}

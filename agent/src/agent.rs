@@ -72,41 +72,54 @@ pub async fn agent_loop(
             key,
             api::VersionRequest {
                 store_path: get_active_version()?,
+                fetch_tasks: true,
             },
         )
         .await?;
 
         info!("{action:#?}");
 
-        // only update when unattended
-        #[expect(clippy::else_if_without_else)]
-        if !config.attended {
-            agent_action(action.clone(), &config.server, key).await?;
-        }
-        // or update is emergency
-        else if let api::AgentAction::SwitchTo(store) = &action
-            && store.priority == api::UpdatePriority::Emergency
-        {
-            agent_action(action.clone(), &config.server, key).await?;
-        }
-        // else inform user of new update
-        else if matches!(action, api::AgentAction::SwitchTo(..))
-            && last_action.as_ref() != Some(&action)
-        {
-            notification::notify_all("Download with `yeet update`", "System Update available")?;
-        }
+        agent_action(
+            &action,
+            last_action.as_ref(),
+            config.attended,
+            &config.server,
+            key,
+        )
+        .await?;
 
         last_action = Some(action);
         time::sleep(Duration::from_secs(config.sleep)).await;
     }
 }
 
-#[tracing::instrument(err, skip(key))]
-async fn agent_action(action: api::AgentAction, url: &Url, key: &SecretKey) -> Result<()> {
+/// `last_action` is what the poll before this one got, so the user is only told once
+/// about an update
+#[tracing::instrument(err, skip(key, last_action))]
+async fn agent_action(
+    action: &api::AgentAction,
+    last_action: Option<&api::AgentAction>,
+    attended: bool,
+    url: &Url,
+    key: &SecretKey,
+) -> Result<()> {
     match action {
         api::AgentAction::Nothing | api::AgentAction::Detach => {}
-        api::AgentAction::SwitchTo(remote_store_path) => {
-            update(&remote_store_path, url, key).await?;
+        // tasks run right away, attended or not. there is nothing a user could confirm
+        api::AgentAction::RunTask(assigned) => {
+            crate::tasks::run_task(url, key, assigned).await;
+        }
+        // only update when unattended or update is emergency
+        api::AgentAction::SwitchTo(remote_store_path)
+            if !attended || remote_store_path.priority == api::UpdatePriority::Emergency =>
+        {
+            update(remote_store_path, url, key).await?;
+        }
+        // else inform user of new update
+        api::AgentAction::SwitchTo(_) => {
+            if last_action != Some(action) {
+                notification::notify_all("Download with `yeet update`", "System Update available")?;
+            }
         }
     }
     Ok(())
