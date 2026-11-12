@@ -12,9 +12,18 @@ crate::db_id!(TaskID);
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "type")]
 pub enum Task {
+    /// Give a local user a new random password via accounts-daemon.
+    /// The agent makes up the password and stores it as an artifact, see `password_artifact_name`
+    SetPassword { username: String },
     /// Task type this version doesn't know about. Agents report it as unsupported
     #[serde(other)]
     Unknown,
+}
+
+/// Name of the artifact an agent stores the generated password of a user in
+#[must_use]
+pub fn password_artifact_name(username: &str) -> String {
+    format!("password-{username}")
 }
 
 /// A task on its way to the agent. The id is what the agent puts in its report
