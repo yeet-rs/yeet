@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "\n            INSERT INTO host_tasks (host_id, created_by, task, creation_time)\n            VALUES ($1, $2, 'not json', $3)\n            RETURNING id AS \"id!: api::TaskID\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: api::TaskID",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "host_tasks",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7df27630bbd544d31d4388eb1bb55f504a0bbf2138b5bdabd6b32b55a7e36029"
+}

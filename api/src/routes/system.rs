@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{StorePath, request};
+use crate::{AssignedTask, StorePath, request};
 
 // Action the server want the client to take
 
@@ -9,6 +9,8 @@ pub enum AgentAction {
     Nothing,
     Detach,
     SwitchTo(RemoteStorePath),
+    /// Run this task and report the result. Only sent to callers that set `accepts_tasks`
+    RunTask(AssignedTask),
 }
 
 impl Default for AgentAction {
@@ -21,6 +23,11 @@ impl Default for AgentAction {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VersionRequest {
     pub store_path: StorePath,
+    /// The caller will run a task if it gets one. Only the poll loop of the agent sets this.
+    /// Everything else that calls check (yeet status, yeet update) just wants to know the
+    /// update state and must not take a task out of the queue. Old agents don't send it
+    #[serde(default)]
+    pub accepts_tasks: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

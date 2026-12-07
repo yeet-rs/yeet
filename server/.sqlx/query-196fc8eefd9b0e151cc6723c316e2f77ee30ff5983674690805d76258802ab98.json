@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        SELECT t.id AS \"id: api::TaskID\", t.task\n        FROM host_tasks t\n        WHERE t.host_id = $1\n          AND (SELECT h.state FROM host_task_history h\n               WHERE h.task_id = t.id\n               ORDER BY h.id DESC\n               LIMIT 1) = $2\n        ORDER BY t.id\n        LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: api::TaskID",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "host_tasks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "task",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_tasks",
+            "name": "task"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "196fc8eefd9b0e151cc6723c316e2f77ee30ff5983674690805d76258802ab98"
+}
