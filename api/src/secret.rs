@@ -73,7 +73,7 @@ impl Secret {
             Format::Wordlist => {
                 let mut wordlist = String::new();
                 for _ in 0..self.length {
-                    let i = rand::rng().random_range(0..7777);
+                    let i = rand::rng().random_range(0..EFF_LARGE_WORDLIST.len());
                     wordlist.push_str(EFF_LARGE_WORDLIST[i]);
                     wordlist.push(' ');
                 }
