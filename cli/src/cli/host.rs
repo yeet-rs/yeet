@@ -26,6 +26,8 @@ pub enum HostCommands {
     Tag,
     /// Remove a tag from this host
     RemoveTag,
+    /// Give a local user on a host a new random password. Applied on the next agent poll
+    SetPassword,
 }
 
 pub async fn handle_command(args: HostArgs, config: &Config) -> Result<()> {
@@ -34,6 +36,7 @@ pub async fn handle_command(args: HostArgs, config: &Config) -> Result<()> {
         HostCommands::Rename => rename(config).await,
         HostCommands::Tag => tag(config).await,
         HostCommands::RemoveTag => remove_tag(config).await,
+        HostCommands::SetPassword => set_password(config).await,
     }
 }
 
@@ -270,5 +273,118 @@ async fn remove_tag(config: &Config) -> Result<()> {
         }
     }
 
+    Ok(())
+}
+
+/// How long to wait for the agent before giving the prompt back
+const SET_PASSWORD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+/// How often to ask the server whether the agent has reported back
+const SET_PASSWORD_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[tracing::instrument(skip(config))]
+async fn set_password(config: &Config) -> Result<()> {
+    use color_eyre::eyre::eyre;
+
+    let url = common::get_server_url(config).await?;
+    let secret_key = &ssh::key_by_url(&url)?;
+
+    let hosts = api::list_hosts(&url, secret_key).await?;
+    let host = inquire::Select::new("On which host?", hosts).prompt()?;
+
+    let username = inquire::Text::new("Which user?").prompt()?;
+    if username.is_empty() {
+        return Err(eyre!("Username cannot be empty"));
+    }
+    if username == "root" {
+        return Err(eyre!("Changing the password of root is not permitted"));
+    }
+
+    let confirm = inquire::Confirm::new(&format!(
+        "Give {} on {} a new random password?",
+        username.bold(),
+        host.hostname.bold()
+    ))
+    .with_default(false)
+    .prompt()?;
+
+    if !confirm {
+        info!("Aborting...");
+        return Ok(());
+    }
+
+    let artifact = api::password_artifact_name(&username);
+    let task = api::Task::SetPassword { username };
+    let id = api::create_task(&url, secret_key, host.id, &task).await?;
+    info!("Queued, waiting for {} to pick it up...", host.hostname);
+
+    let start = tokio::time::Instant::now();
+    loop {
+        let status = api::task_status(&url, secret_key, id).await?;
+        match status.state {
+            api::TaskState::Pending | api::TaskState::InProgress
+                if start.elapsed() >= SET_PASSWORD_TIMEOUT =>
+            {
+                info!(
+                    "{} is not done yet (last seen {}). The task stays in the queue, a waiting update is installed first. Afterwards `yeet artifact show` has the password as {artifact}",
+                    host.hostname,
+                    api::time_diff(host.last_ping, jiff::Unit::Minute, 5.0, jiff::Unit::Second),
+                );
+                return Ok(());
+            }
+            api::TaskState::Pending | api::TaskState::InProgress => {
+                tokio::time::sleep(SET_PASSWORD_POLL).await;
+            }
+            api::TaskState::Success => {
+                info!("Password changed on {}", host.hostname.green());
+                return show_password(&url, secret_key, host.id, &artifact).await;
+            }
+            api::TaskState::Failure => {
+                return Err(eyre!(
+                    "{} refused: {}",
+                    host.hostname,
+                    status.message.unwrap_or_default()
+                ));
+            }
+            api::TaskState::Aborted => {
+                return Err(eyre!("The task was aborted"));
+            }
+            api::TaskState::Defective => {
+                return Err(eyre!(
+                    "{} got the task but never reported a result. Nobody knows if the password was changed, so run the command again",
+                    host.hostname
+                ));
+            }
+        }
+    }
+}
+
+/// The agent stores a new artifact for every password it sets, the one with the highest id is
+/// the current one
+#[expect(
+    clippy::print_stdout,
+    reason = "the password is the output of this command and must not end up in a log"
+)]
+async fn show_password(
+    url: &url::Url,
+    secret_key: &httpsig_hyper::prelude::SecretKey,
+    host: api::HostID,
+    artifact: &str,
+) -> Result<()> {
+    use color_eyre::eyre::eyre;
+
+    let newest = api::list_artifacts(url, secret_key)
+        .await?
+        .into_iter()
+        .filter(|candidate| candidate.host == host && candidate.name == artifact)
+        .max_by_key(|candidate| candidate.id)
+        .ok_or_else(|| eyre!("The host reported success but did not store {artifact}"))?;
+
+    let password = api::get_artifact_by_id(url, secret_key, newest.id).await?;
+    let password = String::from_utf8(password)?;
+
+    println!("{password}");
+    info!(
+        "The password stays on the server as artifact {artifact}. Remove it with `yeet artifact delete` once the user has it"
+    );
     Ok(())
 }
