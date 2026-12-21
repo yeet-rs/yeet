@@ -41,19 +41,28 @@ clean:
     rm yeet-admin.key
 
 # deletes and creates a fresh database
+[working-directory('server')]
 db-reset:
     #!/usr/bin/env sh
-    rm server/yeet.db
-    cd server
-    sqlx database create
-    sqlx migrate run
+    rm yeet.db
+    cat schema.sql | sqlite3 yeet.db
 
-migrate:
-    sqlx migrate run
+[working-directory('server')]
+db-hash:
+    atlas migrate hash
+
+# create migration scripts based on diff between migration scripts and the schema.sql
+[working-directory('server')]
+db-migration:
+    #!/usr/bin/env sh
+    rm yeet.db
+    cat schema.sql | sqlite3 yeet.db
+    atlas migrate diff -c "file://atlas.hcl" --dev-url "sqlite://dev?mode=memory" --to "sqlite://yeet.db"
 
 crate2nix:
     nix run nixpkgs#crate2nix -- generate
 
+# use this to prepare sqlx statements against the db
 [working-directory('server')]
 sqlx:
     cargo sqlx prepare -D sqlite:$PWD/yeet.db

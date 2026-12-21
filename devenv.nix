@@ -23,6 +23,7 @@ in
     sqlite-interactive
     pkgs-unstable.cargo-tarpaulin
     just
+    atlas
   ];
   env.DATABASE_URL = "sqlite:server/yeet.db";
 }
