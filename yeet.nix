@@ -170,6 +170,11 @@ in
       Runs accounts-daemon
     '';
 
+    biosPassword.enable = lib.mkEnableOption ''
+      changing the BIOS supervisor password through yeet host set-bios-password.
+      Lenovo only. The first password has to be set by hand in the BIOS setup
+    '';
+
     package = lib.mkPackageOption pkgs "yeet" { };
   };
 
@@ -191,6 +196,7 @@ in
         YEET_FACTER = boolToString cfg.facter;
         YEET_ATTENDED = boolToString cfg.attended;
         YEET_SLEEP = toString cfg.sleep;
+        YEET_BIOS_PASSWORD = boolToString cfg.biosPassword.enable;
         USER = "root";
       };
 

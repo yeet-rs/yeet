@@ -17,6 +17,11 @@ pub enum Task {
     /// Give a local user a new random password via accounts-daemon.
     /// The agent makes up the password and stores it as an artifact, see `password_artifact_name`
     SetPassword { username: String },
+    /// Give a Lenovo machine a new random BIOS supervisor password.
+    /// The agent makes up the password and stores it as an artifact, see `BIOS_PASSWORD_ARTIFACT`.
+    /// `current_secret` is the name of a server secret that holds the current password, never
+    /// the password itself. Without it the agent uses the password it stored the last time
+    SetBiosPassword { current_secret: Option<String> },
     /// Task type this version doesn't know about. Agents report it as unsupported
     #[serde(other)]
     Unknown,
@@ -27,6 +32,14 @@ pub enum Task {
 pub fn password_artifact_name(username: &str) -> String {
     format!("password-{username}")
 }
+
+/// Artifact with the BIOS password the firmware of a host accepted last.
+/// The agent stores it after a change went through and reads it as the current one for the next
+pub const BIOS_PASSWORD_ARTIFACT: &str = "bios-password";
+
+/// Artifact with the BIOS password an agent is about to hand to the firmware. Stored before the
+/// change, so the password is on the server even if everything after that goes wrong
+pub const BIOS_PASSWORD_PENDING_ARTIFACT: &str = "bios-password-pending";
 
 /// A task on its way to the agent. The id is what the agent puts in its report
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
