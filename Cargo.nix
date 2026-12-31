@@ -21491,6 +21491,10 @@ rec {
             rename = "api";
           }
           {
+            name = "zbus";
+            packageId = "zbus";
+          }
+          {
             name = "zlink";
             packageId = "zlink";
             features = [ "idl" "introspection" ];
@@ -22051,7 +22055,7 @@ rec {
           "uuid" = [ "zvariant/uuid" ];
           "vsock" = [ "dep:vsock" "dep:async-io" ];
         };
-        resolvedDefaultFeatures = [ "async-executor" "async-fs" "async-io" "async-lock" "async-process" "async-task" "blocking" ];
+        resolvedDefaultFeatures = [ "async-executor" "async-fs" "async-io" "async-lock" "async-process" "async-task" "blocking" "blocking-api" "default" ];
       };
       "zbus_macros" = rec {
         crateName = "zbus_macros";
@@ -22097,7 +22101,7 @@ rec {
         features = {
           "gvariant" = [ "zvariant/gvariant" "zvariant_utils/gvariant" ];
         };
-        resolvedDefaultFeatures = [ "default" ];
+        resolvedDefaultFeatures = [ "blocking-api" "default" ];
       };
       "zbus_names" = rec {
         crateName = "zbus_names";

@@ -325,6 +325,25 @@ async fn tasks_e2e(pool: sqlx::SqlitePool) {
     let status = api::task_status(&url, &admin, lost).await.unwrap();
     assert_eq!(status.state, api::TaskState::Defective);
 
+    // === a task type the server does know goes through the normal api
+    let lock = api::Task::SetUserMode {
+        username: "alice".into(),
+        mode: api::UserMode::Locked,
+    };
+    let id = api::create_task(&url, &admin, host_a_id, &lock)
+        .await
+        .unwrap();
+    // user and mode arrive at the agent the way the admin sent them
+    assert_eq!(
+        check(&url, &host_a, "v2", true).await,
+        api::AgentAction::RunTask(api::AssignedTask { id, task: lock })
+    );
+    api::report_task(&url, &host_a, id, api::TaskResult::Success)
+        .await
+        .unwrap();
+    let status = api::task_status(&url, &admin, id).await.unwrap();
+    assert_eq!(status.state, api::TaskState::Success);
+
     // === tasks don't care about the provision state
     // host-b never got an update, so it is still NotSet
     let fresh = queue_unknown(&pool, host_b_id).await;

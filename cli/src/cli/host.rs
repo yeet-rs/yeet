@@ -26,6 +26,8 @@ pub enum HostCommands {
     Tag,
     /// Remove a tag from this host
     RemoveTag,
+    /// Lock or unlock a local user on a host, or change its password mode. Applied on the next agent poll
+    SetUserMode,
 }
 
 pub async fn handle_command(args: HostArgs, config: &Config) -> Result<()> {
@@ -34,6 +36,7 @@ pub async fn handle_command(args: HostArgs, config: &Config) -> Result<()> {
         HostCommands::Rename => rename(config).await,
         HostCommands::Tag => tag(config).await,
         HostCommands::RemoveTag => remove_tag(config).await,
+        HostCommands::SetUserMode => set_user_mode(config).await,
     }
 }
 
@@ -271,4 +274,100 @@ async fn remove_tag(config: &Config) -> Result<()> {
     }
 
     Ok(())
+}
+
+// TODO: create a unified timeout and poll duration for global tasks
+/// How long to wait for the agent before giving the prompt back
+const TASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+/// How often to ask the server whether the agent has reported back
+const TASK_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[tracing::instrument(skip(config))]
+async fn set_user_mode(config: &Config) -> Result<()> {
+    use color_eyre::eyre::eyre;
+
+    let url = common::get_server_url(config).await?;
+    let secret_key = &ssh::key_by_url(&url)?;
+
+    let hosts = api::list_hosts(&url, secret_key).await?;
+    let host = inquire::Select::new("On which host?", hosts).prompt()?;
+
+    // TODO: list users via osquery and query them
+    let username = inquire::Text::new("Which user?").prompt()?;
+    if username.is_empty() {
+        return Err(eyre!("Username cannot be empty"));
+    }
+
+    let mode = inquire::Select::new(
+        "What should the user be set to?",
+        vec![
+            // TODO: maybe use a derived vec of all variants
+            api::UserMode::Locked,
+            api::UserMode::Unlocked,
+            api::UserMode::PasswordAtLogin,
+            api::UserMode::NoPassword,
+        ],
+    )
+    .prompt()?;
+
+    // the agent ends all sessions of the user for everything but an unlock
+    let logout = if mode == api::UserMode::Unlocked {
+        ""
+    } else {
+        " The user gets logged out"
+    };
+    let confirm = inquire::Confirm::new(&format!(
+        "Set {} on {} to {}?{logout}",
+        username.bold(),
+        host.hostname.bold(),
+        mode.bold()
+    ))
+    .with_default(false)
+    .prompt()?;
+
+    if !confirm {
+        info!("Aborting...");
+        return Ok(());
+    }
+
+    let task = api::Task::SetUserMode { username, mode };
+    let id = api::create_task(&url, secret_key, host.id, &task).await?;
+    info!("Queued, waiting for {} to pick it up...", host.hostname);
+
+    let start = tokio::time::Instant::now();
+    loop {
+        let status = api::task_status(&url, secret_key, id).await?;
+        match status.state {
+            api::TaskState::Pending | api::TaskState::InProgress
+                if start.elapsed() >= TASK_TIMEOUT =>
+            {
+                info!(
+                    "{} is not done yet (last seen {}). The task stays in the queue and runs on its next poll",
+                    host.hostname,
+                    api::time_diff(host.last_ping, jiff::Unit::Minute, 5.0, jiff::Unit::Second),
+                );
+                return Ok(());
+            }
+            api::TaskState::Pending | api::TaskState::InProgress => {
+                tokio::time::sleep(TASK_POLL).await;
+            }
+            api::TaskState::Success => {
+                info!("Done on {}", host.hostname.green());
+                return Ok(());
+            }
+            api::TaskState::Failure => {
+                return Err(eyre!(
+                    "{} refused: {}",
+                    host.hostname,
+                    status.message.unwrap_or_default()
+                ));
+            }
+            api::TaskState::Defective => {
+                return Err(eyre!(
+                    "{} got the task but never reported a result. Nobody knows if the user was changed, so run the command again",
+                    host.hostname
+                ));
+            }
+        }
+    }
 }
