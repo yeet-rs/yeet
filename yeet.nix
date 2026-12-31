@@ -165,6 +165,11 @@ in
       description = "ED25519 key used as the hosts identity";
     };
 
+    userMode.enable = lib.mkEnableOption ''
+      locking users and changing their password mode through yeet host set-user-mode.
+      Runs accounts-daemon
+    '';
+
     package = lib.mkPackageOption pkgs "yeet" { };
   };
 
@@ -201,6 +206,14 @@ in
         ExecStart = lib.getExe cfg.package;
       };
     };
+
+    # TODO: in future do not force this but make it optional and detect which task are able to run
+    services.accounts-daemon.enable = lib.mkIf cfg.userMode.enable true;
+    security.polkit.enable = lib.mkIf cfg.userMode.enable true;
+
+    warnings =
+      lib.optional (cfg.userMode.enable && !config.users.mutableUsers)
+        "services.yeet.userMode is enabled but users.mutableUsers = false: a remote change of a user is undone by the next activation";
 
     system.systemBuilderCommands = lib.mkIf (cfg_secret.secrets != { }) ''
       ln -s ${secrets} $out/yeet-secrets.json

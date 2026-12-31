@@ -14,9 +14,36 @@ crate::db_id!(TaskID);
 // older agent instead of Unknown
 #[serde(tag = "type")]
 pub enum Task {
+    /// Lock or unlock a local user, or change how its password works. The agent does it
+    /// through accounts-daemon
+    SetUserMode { username: String, mode: UserMode },
     /// Task type this version doesn't know about. Agents report it as unsupported
     #[serde(other)]
     Unknown,
+}
+
+/// What `Task::SetUserMode` does to the user
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserMode {
+    /// The user can not log in anymore and is logged out
+    Locked,
+    Unlocked,
+    /// The password is removed and the user is logged out. A new one has to be picked at
+    /// the next login
+    PasswordAtLogin,
+    /// The password is removed and the user is logged out, the next login needs none
+    NoPassword,
+}
+
+impl std::fmt::Display for UserMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Locked => "Locked",
+            Self::Unlocked => "Unlocked",
+            Self::PasswordAtLogin => "New password at next login",
+            Self::NoPassword => "No password",
+        })
+    }
 }
 
 /// A task on its way to the agent. The id is what the agent puts in its report
