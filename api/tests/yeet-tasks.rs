@@ -371,6 +371,76 @@ async fn tasks_e2e(pool: sqlx::SqlitePool) {
         .unwrap();
     assert_eq!(password, b"new-words");
 
+    // === set-bios-password, same idea. no firmware in here so this is the server side of it
+    let set_bios_password = api::Task::SetBiosPassword {
+        current_secret: Some("bios-initial".into()),
+    };
+    let id = api::create_task(&url, &admin, host_a_id, &set_bios_password)
+        .await
+        .unwrap();
+    // the name of the secret arrives at the agent the way the admin sent it
+    assert_eq!(
+        check(&url, &host_a, "v2", true).await,
+        api::AgentAction::RunTask(api::AssignedTask {
+            id,
+            task: set_bios_password,
+        })
+    );
+
+    // nothing recorded yet, that is what the agent sees on the very first run
+    let pending = api::BIOS_PASSWORD_PENDING_ARTIFACT;
+    let recorded = api::BIOS_PASSWORD_ARTIFACT;
+    assert_eq!(
+        api::get_artifact_by_name(&url, &host_a, recorded.to_owned())
+            .await
+            .unwrap(),
+        None
+    );
+
+    // an older change is still around and host-b has a bios password too
+    for (host, password) in [
+        (&host_a, b"old-letters"),
+        (&host_b, b"other-host!"),
+        (&host_a, b"new-letters"),
+    ] {
+        // first pending, then the firmware is asked, then recorded
+        api::store_artifact(&url, host, pending, password)
+            .await
+            .unwrap();
+        api::store_artifact(&url, host, recorded, password)
+            .await
+            .unwrap();
+    }
+    // the next run of the agent starts with these two and they have to be the same
+    for name in [pending, recorded] {
+        assert_eq!(
+            api::get_artifact_by_name(&url, &host_a, name.to_owned())
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(b"new-letters".as_slice())
+        );
+    }
+
+    api::report_task(&url, &host_a, id, api::TaskResult::Success)
+        .await
+        .unwrap();
+    let status = api::task_status(&url, &admin, id).await.unwrap();
+    assert_eq!(status.state, api::TaskState::Success);
+
+    // and this is what the cli prints
+    let newest = api::list_artifacts(&url, &admin)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|artifact| artifact.host == host_a_id && artifact.name == recorded)
+        .max_by_key(|artifact| artifact.id)
+        .unwrap();
+    let password = api::get_artifact_by_id(&url, &admin, newest.id)
+        .await
+        .unwrap();
+    assert_eq!(password, b"new-letters");
+
     // === tasks don't care about the provision state
     // host-b never got an update, so it is still NotSet
     let fresh = queue_unknown(&pool, host_b_id).await;

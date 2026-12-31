@@ -28,6 +28,8 @@ pub enum HostCommands {
     RemoveTag,
     /// Give a local user on a host a new random password. Applied on the next agent poll
     SetPassword,
+    /// Give a Lenovo host a new random BIOS supervisor password. Applied on the next agent poll
+    SetBiosPassword,
 }
 
 pub async fn handle_command(args: HostArgs, config: &Config) -> Result<()> {
@@ -37,6 +39,7 @@ pub async fn handle_command(args: HostArgs, config: &Config) -> Result<()> {
         HostCommands::Tag => tag(config).await,
         HostCommands::RemoveTag => remove_tag(config).await,
         HostCommands::SetPassword => set_password(config).await,
+        HostCommands::SetBiosPassword => set_bios_password(config).await,
     }
 }
 
@@ -277,9 +280,30 @@ async fn remove_tag(config: &Config) -> Result<()> {
 }
 
 /// How long to wait for the agent before giving the prompt back
-const SET_PASSWORD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+const TASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 /// How often to ask the server whether the agent has reported back
-const SET_PASSWORD_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+const TASK_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Wait until the agent is done with a task.
+/// A status that is still `Pending` or `InProgress` means the wait ran out
+async fn wait_for_task(
+    url: &url::Url,
+    secret_key: &httpsig_hyper::prelude::SecretKey,
+    id: api::TaskID,
+) -> Result<api::TaskStatus> {
+    let start = tokio::time::Instant::now();
+    loop {
+        let status = api::task_status(url, secret_key, id).await?;
+        let waiting = matches!(
+            status.state,
+            api::TaskState::Pending | api::TaskState::InProgress
+        );
+        if !waiting || start.elapsed() >= TASK_TIMEOUT {
+            return Ok(status);
+        }
+        tokio::time::sleep(TASK_POLL).await;
+    }
+}
 
 #[tracing::instrument(skip(config))]
 async fn set_password(config: &Config) -> Result<()> {
@@ -317,41 +341,133 @@ async fn set_password(config: &Config) -> Result<()> {
     let id = api::create_task(&url, secret_key, host.id, &task).await?;
     info!("Queued, waiting for {} to pick it up...", host.hostname);
 
-    let start = tokio::time::Instant::now();
-    loop {
-        let status = api::task_status(&url, secret_key, id).await?;
-        match status.state {
-            api::TaskState::Pending | api::TaskState::InProgress
-                if start.elapsed() >= SET_PASSWORD_TIMEOUT =>
-            {
-                info!(
-                    "{} is not done yet (last seen {}). The task stays in the queue. Afterwards `yeet artifact show` has the password as {artifact}",
-                    host.hostname,
-                    api::time_diff(host.last_ping, jiff::Unit::Minute, 5.0, jiff::Unit::Second),
-                );
-                return Ok(());
-            }
-            api::TaskState::Pending | api::TaskState::InProgress => {
-                tokio::time::sleep(SET_PASSWORD_POLL).await;
-            }
-            api::TaskState::Success => {
-                info!("Password changed on {}", host.hostname.green());
-                return show_password(&url, secret_key, host.id, &artifact).await;
-            }
-            api::TaskState::Failure => {
-                return Err(eyre!(
-                    "{} refused: {}",
-                    host.hostname,
-                    status.message.unwrap_or_default()
-                ));
-            }
-            api::TaskState::Defective => {
-                return Err(eyre!(
-                    "{} got the task but never reported a result. Nobody knows if the password was changed, so run the command again",
-                    host.hostname
-                ));
-            }
+    let status = wait_for_task(&url, secret_key, id).await?;
+    match status.state {
+        api::TaskState::Pending | api::TaskState::InProgress => {
+            info!(
+                "{} is not done yet (last seen {}). The task stays in the queue. Afterwards `yeet artifact show` has the password as {artifact}",
+                host.hostname,
+                api::time_diff(host.last_ping, jiff::Unit::Minute, 5.0, jiff::Unit::Second),
+            );
+            Ok(())
         }
+        api::TaskState::Success => {
+            info!("Password changed on {}", host.hostname.green());
+            show_password(&url, secret_key, host.id, &artifact).await?;
+            info!(
+                "The password stays on the server as artifact {artifact}. Remove it with `yeet artifact delete` once the user has it"
+            );
+            Ok(())
+        }
+        api::TaskState::Failure => Err(eyre!(
+            "{} refused: {}",
+            host.hostname,
+            status.message.unwrap_or_default()
+        )),
+        api::TaskState::Defective => Err(eyre!(
+            "{} got the task but never reported a result. Nobody knows if the password was changed, so run the command again",
+            host.hostname
+        )),
+    }
+}
+
+/// Where the agent gets the current BIOS password from
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CurrentBiosPassword {
+    Recorded,
+    Secret,
+}
+
+impl std::fmt::Display for CurrentBiosPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Recorded => "The one yeet set last time",
+            Self::Secret => "A secret on the server (first run, or after a failed run)",
+        })
+    }
+}
+
+#[tracing::instrument(skip(config))]
+async fn set_bios_password(config: &Config) -> Result<()> {
+    use color_eyre::eyre::eyre;
+
+    let url = common::get_server_url(config).await?;
+    let secret_key = &ssh::key_by_url(&url)?;
+
+    let hosts = api::list_hosts(&url, secret_key).await?;
+    let host = inquire::Select::new("On which host?", hosts).prompt()?;
+
+    let source = inquire::Select::new(
+        "Where is the current BIOS password?",
+        vec![CurrentBiosPassword::Recorded, CurrentBiosPassword::Secret],
+    )
+    .prompt()?;
+
+    let current_secret = if source == CurrentBiosPassword::Secret {
+        let secret_list = api::list_secrets(&url, secret_key).await?;
+        let secret = inquire::Select::new("Which secret?", secret_list).prompt()?;
+        // the agent would refuse anyway, this just saves the round trip
+        if !secret.hosts.contains(&host.id) {
+            return Err(eyre!(
+                "{} is not allowed to read {}, run `yeet secret allow` first",
+                host.hostname,
+                secret.name
+            ));
+        }
+        Some(secret.name)
+    } else {
+        None
+    };
+
+    let confirm = inquire::Confirm::new(&format!(
+        "Give {} a new random BIOS supervisor password? It is active after the next reboot",
+        host.hostname.bold()
+    ))
+    .with_default(false)
+    .prompt()?;
+
+    if !confirm {
+        info!("Aborting...");
+        return Ok(());
+    }
+
+    let task = api::Task::SetBiosPassword { current_secret };
+    let id = api::create_task(&url, secret_key, host.id, &task).await?;
+    info!("Queued, waiting for {} to pick it up...", host.hostname);
+
+    let status = wait_for_task(&url, secret_key, id).await?;
+    match status.state {
+        api::TaskState::Pending | api::TaskState::InProgress => {
+            info!(
+                "{} is not done yet (last seen {}). The task stays in the queue. Afterwards `yeet artifact show` has the password as {}",
+                host.hostname,
+                api::time_diff(host.last_ping, jiff::Unit::Minute, 5.0, jiff::Unit::Second),
+                api::BIOS_PASSWORD_ARTIFACT,
+            );
+            Ok(())
+        }
+        api::TaskState::Success => {
+            info!("BIOS password changed on {}", host.hostname.green());
+            show_password(&url, secret_key, host.id, api::BIOS_PASSWORD_ARTIFACT).await?;
+            info!(
+                "Active after the next reboot of {}. Keep the artifact {}, the next change needs it",
+                host.hostname,
+                api::BIOS_PASSWORD_ARTIFACT
+            );
+            Ok(())
+        }
+        // not "refused" like for set-password, one of the messages says the password was changed
+        api::TaskState::Failure => Err(eyre!(
+            "{}: {}",
+            host.hostname,
+            status.message.unwrap_or_default()
+        )),
+        api::TaskState::Defective => Err(eyre!(
+            "{} got the task but never reported a result. Nobody knows if the BIOS password was changed, so don't just run it again. Reboot the host and compare its newest {} and {} artifacts first",
+            host.hostname,
+            api::BIOS_PASSWORD_PENDING_ARTIFACT,
+            api::BIOS_PASSWORD_ARTIFACT
+        )),
     }
 }
 
@@ -380,8 +496,5 @@ async fn show_password(
     let password = String::from_utf8(password)?;
 
     println!("{password}");
-    info!(
-        "The password stays on the server as artifact {artifact}. Remove it with `yeet artifact delete` once the user has it"
-    );
     Ok(())
 }

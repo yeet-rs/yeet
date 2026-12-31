@@ -15,6 +15,7 @@ use crate::agent::agent_loop;
 
 mod accounts;
 mod agent;
+mod firmware;
 mod hash;
 mod nix;
 mod notification;
